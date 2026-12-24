@@ -1,0 +1,9 @@
+__pycache__/
+.venv/
+*.pyc
+*.csv
+*.bin
+*.h5
+*.hdf5
+*.vdif
+.ipynb_checkpoints/
