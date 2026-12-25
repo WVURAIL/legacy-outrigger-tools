@@ -38,6 +38,32 @@ python outrigger.py headers frames.bin
 
 Both commands reject empty files and incomplete trailing records. They never open a network socket or interact with hardware. Inspect only trusted local files. Redirect standard output to a separate working directory if you want a table.
 
+## Inspect a VDIF frame
+
+For a frame-aligned VDIF recording with a fixed frame size, use
+[`inspect_vdif.py`](VDIF.md). For example, `python inspect_vdif.py recording.vdif --frame 12`
+reads the first and thirteenth frame headers and reports the byte offset,
+station, thread, timing fields and data layout as JSON. Check the invalid-data
+flag before using a frame. This command uses only the Python standard library.
+
+## Compare inputs and inspect changes over time
+
+The optional plotting command saves a new PNG without opening a window. Give each plot a fresh output path outside the repository. Choose a window that fits your recording.
+
+```sh
+python -m pip install -r requirements-plots.txt
+python plot_outrigger.py spectrum example.h5 ../inputs.png --inputs 0 1 --bin 300 --start 8 --count 64
+python plot_outrigger.py power counts.bin ../counts.png --endian little --bin 300 --start 0 --count 16
+python -m unittest -v test_plot_outrigger
+```
+
+The top panel tracks the selected zero-based bin through successive integrations. The waterfalls below show all bins in file order, with the earliest integration at the bottom. The vertical scale counts integrations. Use the recording metadata to convert to elapsed time.
+
+- **Spectrum** compares up to four distinct inputs with a shared color scale in relative dB. It uses the same product map, gain correction and optional `--gain-time` and `--packed` settings as the CSV command. Gray cells and gaps mark invalid results. The selected frequency centre appears in source units.
+- **Power** displays the signed counts as recorded. Choose the byte order used by the recorder. A count bin and a frequency bin with the same number may refer to different measurements.
+
+`--start` defaults to zero. Select 1 to 256 complete integrations with `--count`. The spectrum plot accepts up to two million samples across all selected inputs, integrations and frequency bins. Shorten the window to stay within this limit.
+
 ## Provenance
 
 This implementation was written from the measurement conventions in WVU RAIL's archived six-metre dish notebooks (`check_6m_data` family and `power.ipynb`), the recorded frame exploration (`vdif.ipynb`) and the acquisition examples (`receive.c`, `receive.h`, `test_soc.py`). Original notebooks, authorship records, hardware settings and run data stay in the lab archive. This repository contains the offline implementation and synthetic tests. Contact the lab about attribution and permission before distributing any of the archived material.
