@@ -40,51 +40,63 @@ def _auto_index(mapping, channel, inputs, count, packed):
 
 def spectrum(filename, channel, time, gain_time=None, packed=False):
     """Return frequency centres, raw autos, gain magnitudes and relative dB."""
-    if gain_time is None:
-        gain_time = time
     with h5py.File(filename, "r") as data:
-        vis, coeff, exps = data["vis"], data["gain_coeff"], data["gain_exp"]
-        ntime, nfreq, nprod = vis.shape
-        ngain, bins, inputs = coeff.shape
-        if bins != nfreq or exps.shape != (ngain, inputs):
-            raise ValueError("Gain dimensions inconsistent with visibility data")
-        if not (0 <= time < ntime and 0 <= gain_time < ngain):
-            raise ValueError("Time or gain time out of range")
-        mapping = data["index_map"]
-        frequency = mapping["freq"]["centre"]
-        if frequency.shape != (nfreq,):
-            raise ValueError("Invalid frequency axis")
-        product = _auto_index(mapping, channel, inputs, nprod, packed)
-        raw = _complex(vis[time, :, product])
-        gain = _complex(coeff[gain_time, :, channel])
-        exponent = float(exps[gain_time, channel])
+        f, raw, magnitude, db = _auto_rows(data, channel, time, 1, gain_time, packed)
+    return f, raw[0], magnitude[0], db[0]
+
+
+def _auto_rows(data, channel, start, count, gain_time, packed):
+    """Read consecutive spectra for one input, optionally using a fixed gain."""
+    vis, coeff, exps = data["vis"], data["gain_coeff"], data["gain_exp"]
+    ntime, nfreq, nprod = vis.shape
+    ngain, bins, inputs = coeff.shape
+    if bins != nfreq or exps.shape != (ngain, inputs):
+        raise ValueError("Gain dimensions inconsistent with visibility data")
+    if count < 1 or start < 0 or start + count > ntime:
+        raise ValueError("Integration window outside visibility data")
+    times = slice(start, start + count)
+    gains = times if gain_time is None else slice(gain_time, gain_time + 1)
+    if gains.start < 0 or gains.stop > ngain:
+        raise ValueError("Gain integration out of range")
+    mapping = data["index_map"]
+    frequency = mapping["freq"]["centre"]
+    if frequency.shape != (nfreq,):
+        raise ValueError("Invalid frequency axis")
+    product = _auto_index(mapping, channel, inputs, nprod, packed)
+    raw = _complex(vis[times, :, product])
+    gain = _complex(coeff[gains, :, channel])
+    exponent = np.asarray(exps[gains, channel], dtype=float)[:, None]
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         magnitude = np.abs(gain) * np.exp2(exponent)
+    if magnitude.shape != raw.shape:
+        magnitude = np.broadcast_to(magnitude, raw.shape)
     amplitude = np.abs(raw)
     valid = np.isfinite(magnitude) & (magnitude > 0) & np.isfinite(amplitude) & (amplitude > 0)
-    db = np.full(nfreq, np.nan)
+    db = np.full(raw.shape, np.nan)
     db[valid] = 10 * np.log10(amplitude[valid]) - 20 * np.log10(magnitude[valid])
     return frequency, raw, magnitude, db
 
 
-def _blocks(filename, size):
+def _blocks(filename, size, start=0):
     """Stream complete fixed-size records, rejecting trailing fragments."""
     with Path(filename).open("rb") as stream:
         length = stream.seek(0, 2)
         if length == 0 or length % size:
             raise ValueError(f"Expected a nonempty file in {size}-byte blocks")
-        stream.seek(0)
-        for _ in range(length // size):
+        if not 0 <= start < length // size:
+            raise ValueError("Start outside saved records")
+        stream.seek(start * size)
+        for _ in range(start, length // size):
             block = stream.read(size)
             if len(block) != size:
                 raise ValueError("File changed during read")
             yield block
 
 
-def power_counts(filename, byte_order):
+def power_counts(filename, byte_order, start=0):
     """Stream signed 32-bit integration counts without converting to watts."""
     dtype = {"little": "<i4", "big": ">i4"}[byte_order]
-    for block in _blocks(filename, 4 * 1024):
+    for block in _blocks(filename, 4 * 1024, start):
         yield np.frombuffer(block, dtype=dtype)
 
 
