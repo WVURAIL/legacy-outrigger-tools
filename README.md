@@ -30,6 +30,8 @@ The output is CSV on standard output with the columns `frequency_centre`, `real`
 
 The 2018 receiver program wrote ten files per run, named `<name>.0000` to `<name>.0009`. Each file is one record of 1,024 signed 32-bit integers (4,096 bytes) with no header. Each integer belongs to one data byte position of a frame. It is a sum of squares that the receiver accumulated over the frames of 392 datagrams. The byte order is that of the computer that ran the receiver. An x86 PC is little-endian, so use `--endian little`.
 
+The program is in [acquisition](acquisition/), with a note on what it computes and its known faults. The sums are not calibrated power.
+
 One file is one integration:
 
 ```sh
@@ -80,4 +82,4 @@ The top panel follows the bin given by `--bin`, counted from zero, through the i
 
 ## Scope
 
-This repository holds only the reading tools. It has no program that records data from the hardware. The 2018 receiver program, recordings, hardware settings and the notebooks these tools were written from are not in it. Send questions to rail@wvu.edu.
+This repository holds the reading tools and, in [acquisition](acquisition/), the 2018 receiver program as a record of how the power files were made. That program is not maintained. Recordings, hardware settings and the notebooks these tools were written from are not here. Send questions to rail@wvu.edu.
