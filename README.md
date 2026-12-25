@@ -1,10 +1,10 @@
 # Outrigger tools
 
-Offline tools for inspecting saved WVU RAIL outrigger measurements. Use these for a quick look at correlator spectra, saved power counts or recorded frame headers. For raw ADC snapshots and clock diagnostics, see [rawice](https://github.com/WVURAIL/rawice). For the telescope cost and detection-rate model, see the [FRB array optimization project](https://github.com/WVURAIL/Optimization-of-Radio-Array-Telescopes-to-Search-for-Fast-Radio-Bursts).
+Offline tools for a quick look at saved WVU RAIL outrigger measurements: correlator spectra, the power files of the 2018 receiver program and recorded frame headers. For raw ADC snapshots from ICE boards, see [rawice](https://github.com/WVURAIL/rawice). For the model of telescope cost and burst detection rate, see the [FRB array optimization project](https://github.com/WVURAIL/Optimization-of-Radio-Array-Telescopes-to-Search-for-Fast-Radio-Bursts).
 
 ## Set up and test
 
-Use Python 3.12 in a virtual environment. Run from this directory.
+Use Python 3.12 in a virtual environment. Run the commands from this directory.
 
 ```sh
 python -m pip install -r requirements.txt
@@ -12,7 +12,7 @@ python -m unittest -v
 python outrigger.py --help
 ```
 
-Tests generate small HDF5 and binary fixtures and need no instruments. A separate check on a 2019 recording matched the product map, raw samples and relative gain calculation for three integrations. This checks the file layout and calculation. Scientific use still needs an independent reference spectrum and calibration. Keep data, exported tables and notebook outputs outside this repository.
+The tests build their own small HDF5 and binary files. They need no recordings and no hardware. Two plot tests are skipped until the plotting packages are installed. The tests check the file layouts and the arithmetic. The tools apply no flux calibration. Do not commit recordings or outputs to this repository.
 
 ## Read a saved correlator spectrum
 
@@ -20,50 +20,64 @@ Tests generate small HDF5 and binary fixtures and need no instruments. A separat
 python outrigger.py spectrum example.h5 --input 1 --time 8
 ```
 
-Time and input are zero-based indices. The tool reads one spectrum from `vis[time, frequency, product]`. It selects the requested autocorrelation from `index_map/prod`, using either integer pairs or fields named `input_a` and `input_b`. Use `--packed` only after confirming row-major upper-triangle ordering, including the diagonal. This overrides the map and matches the legacy 16-input, 136-product convention.
+`--input` and `--time` count from zero. The tool reads one spectrum from `vis[time, frequency, product]`. It finds the autocorrelation of the input in `index_map/prod`, which holds either integer pairs or fields named `input_a` and `input_b`. `--packed` ignores that map and takes the products in row-major upper-triangle order with the diagonal included. For 16 inputs that is 136 products. Use it only when you know the file has that order.
 
-Frequency values retain the source units from `index_map/freq` field `centre`. The gain tables are `gain_coeff[time, frequency, input]` and `gain_exp[time, input]`. Visibility and coefficient values can be complex or stored as paired `r` and `i` fields.
+Frequencies come from the `centre` field of `index_map/freq` and keep the units of the file. The gain tables are `gain_coeff[time, frequency, input]` and `gain_exp[time, input]`. Visibilities and gain coefficients can be complex numbers or records with `r` and `i` fields.
 
-CSV on standard output gives the raw real and imaginary components, gain magnitude and a relative power diagnostic. Let `G = abs(gain_coeff) * 2**gain_exp`. The diagnostic is `10 log10(abs(vis) / G²)`. Invalid or zero values yield NaN. This uses the magnitude squared of complex gain and matches gain time to visibility time by default. The old notebooks divided by the square of the complex coefficient and used gain integration 1. Use `--gain-time 1` only if that integration is appropriate. Expect differences where gain phase or time matters. The result has no absolute flux calibration.
+The output is CSV on standard output with the columns `frequency_centre`, `real`, `imag`, `gain_magnitude` and `relative_db`. With `G = abs(gain_coeff) * 2**gain_exp`, the last column is `10 log10(abs(vis) / G²)`. It is NaN where the visibility or the gain is zero or not finite. The gain comes from the same time index as the spectrum. `--gain-time N` takes it from time index N instead.
 
-## Inspect existing binary records
+## Read the receiver's power files
+
+The 2018 receiver program wrote ten files per run, named `<name>.0000` to `<name>.0009`. Each file is one record of 1,024 signed 32-bit integers (4,096 bytes) with no header. Each integer belongs to one data byte position of a frame. It is a sum of squares that the receiver accumulated over the frames of 392 datagrams. The byte order is that of the computer that ran the receiver. An x86 PC is little-endian, so use `--endian little`.
+
+One file is one integration:
 
 ```sh
-python outrigger.py power counts.bin --endian little
-python outrigger.py headers frames.bin
+python outrigger.py power run.0000 --endian little
 ```
 
-- **Power** reads 1,024 signed 32-bit counts per saved integration with explicit byte order. It does not repeat the old receiver's power integration or assume a physical unit.
-- **Headers** reads bytes 4 through 7 as an unsigned little-endian word from each 1,056-byte record with a 32-byte header and 1,024-byte payload. Use only for this exact saved format. This is a diagnostic word, not a full VDIF interpretation.
+Join the ten files of a run in name order to get a file of ten integrations:
 
-Both commands reject empty files and incomplete trailing records. They never open a network socket or interact with hardware. Inspect only trusted local files. Redirect standard output to a separate working directory if you want a table.
+```sh
+cat run.000? > ../run.bin
+python outrigger.py power ../run.bin --endian little
+```
 
-## Inspect a VDIF frame
+The output is CSV with the columns `integration`, `bin` and `counts`. The bin is the data byte position, counted from zero. The counts are the integers as saved.
 
-For a frame-aligned VDIF recording with a fixed frame size, use
-[`inspect_vdif.py`](VDIF.md). For example, `python inspect_vdif.py recording.vdif --frame 12`
-reads the first and thirteenth frame headers and reports the byte offset,
-station, thread, timing fields and data layout as JSON. Check the invalid-data
-flag before using a frame. This command uses only the Python standard library.
+## Read frame headers
 
-## Compare inputs and inspect changes over time
+```sh
+python outrigger.py headers frames.bin
+python inspect_vdif.py frames.bin
+python inspect_vdif.py recording.vdif --frame 12
+```
 
-The optional plotting command saves a new PNG without opening a window. Give each plot a fresh output path outside the repository. Choose a window that fits your recording.
+`outrigger.py headers` takes a file of 1,056-byte records. Each record is a 32-byte header followed by 1,024 data bytes. For each record it prints bytes 4 through 7 as an unsigned little-endian number. In a VDIF header that is word 1, which holds the reference epoch and the frame number within the second.
+
+`inspect_vdif.py` decodes one VDIF frame header and prints it as JSON: byte offset, frame, header and data sizes, station, thread, time fields, channels, bits and samples per frame. `--frame 12` selects the thirteenth frame in the file. It uses only the Python standard library. [VDIF.md](VDIF.md) lists the fields and says how to check that the 1,056-byte records are VDIF frames.
+
+`power` and `headers` stop with an error on an empty file and on a file that ends with an incomplete record.
+
+## Plot inputs and changes over time
+
+`plot_outrigger.py` saves a PNG file and opens no window. It does not overwrite an existing file, so give each plot a new output path.
 
 ```sh
 python -m pip install -r requirements-plots.txt
 python plot_outrigger.py spectrum example.h5 ../inputs.png --inputs 0 1 --bin 300 --start 8 --count 64
-python plot_outrigger.py power counts.bin ../counts.png --endian little --bin 300 --start 0 --count 16
+python plot_outrigger.py power run.0000 ../run-0000.png --endian little --bin 300 --count 1
+python plot_outrigger.py power ../run.bin ../run.png --endian little --bin 300 --count 10
 python -m unittest -v test_plot_outrigger
 ```
 
-The top panel tracks the selected zero-based bin through successive integrations. The waterfalls below show all bins in file order, with the earliest integration at the bottom. The vertical scale counts integrations. Use the recording metadata to convert to elapsed time.
+The top panel follows the bin given by `--bin`, counted from zero, through the integrations. Below it is one waterfall per input with all bins and the earliest integration at the bottom. The vertical axis counts integrations.
 
-- **Spectrum** compares up to four distinct inputs with a shared color scale in relative dB. It uses the same product map, gain correction and optional `--gain-time` and `--packed` settings as the CSV command. Gray cells and gaps mark invalid results. The selected frequency centre appears in source units.
-- **Power** displays the signed counts as recorded. Choose the byte order used by the recorder. A count bin and a frequency bin with the same number may refer to different measurements.
+- `spectrum` plots one to four inputs in relative dB on one color scale. It reads the file like `outrigger.py spectrum` and takes the same `--gain-time` and `--packed` options. Gray cells and gaps in the line mark values that are not finite. The title gives the frequency of the bin in the units of the file.
+- `power` plots the integers as saved. One receiver file holds one integration, so it takes `--count 1`. The joined file of a run takes up to `--count 10`.
 
-`--start` defaults to zero. Select 1 to 256 complete integrations with `--count`. The spectrum plot accepts up to two million samples across all selected inputs, integrations and frequency bins. Shorten the window to stay within this limit.
+`--start` is the first integration and defaults to zero. `--count` is the number of integrations, from 1 to 256. All of them must be in the file. A spectrum plot holds at most two million values, counted as inputs times integrations times bins.
 
-## Provenance
+## Scope
 
-This implementation was written from the measurement conventions in WVU RAIL's archived six-metre dish notebooks (`check_6m_data` family and `power.ipynb`), the recorded frame exploration (`vdif.ipynb`) and the acquisition examples (`receive.c`, `receive.h`, `test_soc.py`). Original notebooks, authorship records, hardware settings and run data stay in the lab archive. This repository contains the offline implementation and synthetic tests. Contact the lab about attribution and permission before distributing any of the archived material.
+This repository holds only the reading tools. It has no program that records data from the hardware. The 2018 receiver program, recordings, hardware settings and the notebooks these tools were written from are not in it. Send questions to rail@wvu.edu.
