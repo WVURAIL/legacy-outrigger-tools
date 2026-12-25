@@ -1,4 +1,4 @@
-# Legacy outrigger diagnostics
+# Outrigger tools
 
 Offline tools for inspecting saved WVU RAIL outrigger measurements. Use these for a quick look at correlator spectra, saved power counts or recorded frame headers. For raw ADC snapshots and clock diagnostics, see [rawice](https://github.com/WVURAIL/rawice). For the telescope cost and detection-rate model, see the [FRB array optimization project](https://github.com/WVURAIL/Optimization-of-Radio-Array-Telescopes-to-Search-for-Fast-Radio-Bursts).
 
